@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import symbolsData from "../backend/data/symbols.json";
 
 interface Symbol {
@@ -7,12 +7,98 @@ interface Symbol {
   image: string;
 }
 
+interface AiSuggestion {
+  sentence: string;
+  reply: string;
+}
+
+function isAiSuggestion(value: unknown): value is AiSuggestion {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "sentence" in value &&
+    typeof value.sentence === "string" &&
+    "reply" in value &&
+    typeof value.reply === "string"
+  );
+}
+
 const symbolsIndex: Symbol[] = symbolsData.symbols;
 
 const ImageTalk = () => {
   const [selectedSymbols, setSelectedSymbols] = useState<Symbol[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
+  const [typedMessage, setTypedMessage] = useState("");
+  const [shouldRequestAi, setShouldRequestAi] = useState(false);
+  const [aiSuggestion, setAiSuggestion] = useState<AiSuggestion | null>(null);
+  const [aiStatus, setAiStatus] = useState<
+    "idle" | "waiting" | "loading" | "ready" | "error"
+  >("idle");
+  const [aiError, setAiError] = useState("");
+
+  useEffect(() => {
+    const text = typedMessage.trim();
+    if (!shouldRequestAi || text.length < 3) return;
+
+    const controller = new AbortController();
+
+    const timeout = window.setTimeout(async () => {
+      setAiStatus("loading");
+      try {
+        const configuredApiUrl = import.meta.env.VITE_API_BASE_URL;
+        if (import.meta.env.PROD && !configuredApiUrl) {
+          throw new Error(
+            "The AI backend is not connected yet. Set VITE_API_BASE_URL in GitHub repository variables.",
+          );
+        }
+        const apiBaseUrl = (configuredApiUrl ?? "").replace(/\/$/, "");
+        const response = await fetch(`${apiBaseUrl}/api/sentence`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text,
+            selected_symbols: selectedSymbols.map((symbol) => symbol.label),
+          }),
+          signal: controller.signal,
+        });
+        const result: unknown = await response.json();
+
+        if (!response.ok) {
+          const detail =
+            typeof result === "object" &&
+            result !== null &&
+            "detail" in result &&
+            typeof result.detail === "string"
+              ? result.detail
+              : "The AI assistant could not create a suggestion.";
+          throw new Error(
+            detail,
+          );
+        }
+
+        if (!isAiSuggestion(result)) {
+          throw new Error("The AI assistant returned an invalid suggestion.");
+        }
+
+        setAiSuggestion(result);
+        setAiStatus("ready");
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setAiError(
+          error instanceof Error
+            ? error.message
+            : "The AI assistant could not create a suggestion.",
+        );
+        setAiStatus("error");
+      }
+    }, 700);
+
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [selectedSymbols, shouldRequestAi, typedMessage]);
 
   const totalPages = Math.ceil(symbolsIndex.length / itemsPerPage);
 
@@ -41,6 +127,11 @@ const ImageTalk = () => {
   };
 
   const toggleSymbol = (symbol: Symbol) => {
+    setAiSuggestion(null);
+    setAiError("");
+    setAiStatus(
+      shouldRequestAi && typedMessage.trim().length >= 3 ? "waiting" : "idle",
+    );
     setSelectedSymbols((previous) => {
       const alreadySelected = previous.some((item) => item.id === symbol.id);
 
@@ -52,19 +143,106 @@ const ImageTalk = () => {
     });
   };
 
-  const sentence = selectedSymbols.map((symbol) => symbol.label).join(" ");
+  const handleTypedMessageChange = (value: string) => {
+    setTypedMessage(value);
+    setShouldRequestAi(value.trim().length >= 3);
+    setAiSuggestion(null);
+    setAiError("");
+    setAiStatus(value.trim().length >= 3 ? "waiting" : "idle");
+  };
+
+  const applyAiSuggestionText = (value: string) => {
+    setTypedMessage(value);
+    setShouldRequestAi(false);
+  };
+
+  const sentence = [
+    ...selectedSymbols.map((symbol) => symbol.label),
+    typedMessage.trim(),
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
-    <main className="min-h-screen bg-slate-950 p-6">
-      <h1 className="mb-6 text-2xl font-bold text-white">Image Talk</h1>
+    <main className="min-h-screen bg-slate-950 p-6 text-white">
+      <h1 className="animate-fade-up mb-6 text-2xl font-bold">Image Talk</h1>
 
       {/* Sentence Builder */}
-      <section className="mb-8 rounded-xl border border-slate-700 bg-slate-900 p-5">
+      <section className="animate-fade-up mb-8 rounded-xl border border-slate-700 bg-slate-900 p-5">
         <h2 className="mb-3 text-lg font-semibold text-white">Your Sentence</h2>
 
-        <p className="min-h-10 text-white">
-          {sentence || "Select symbols to build your sentence..."}
+        <p aria-live="polite" className="min-h-10 text-white">
+          {sentence || "Select symbols or type a message to build your sentence..."}
         </p>
+
+        <label
+          htmlFor="messageInbox"
+          className="mb-2 mt-5 block text-sm font-medium text-slate-200"
+        >
+          Message inbox
+        </label>
+        <textarea
+          id="messageInbox"
+          value={typedMessage}
+          onChange={(event) => handleTypedMessageChange(event.target.value)}
+          maxLength={500}
+          rows={2}
+          placeholder="Type what you want to say..."
+          className="w-full resize-y rounded-lg border border-slate-700 bg-slate-950 p-3 text-white outline-none transition placeholder:text-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30"
+        />
+        <p className="mt-2 text-xs text-slate-400">
+          AI suggestions appear as you type. Your text is sent to Groq for
+          processing.
+        </p>
+
+        {aiStatus !== "idle" && (
+          <div
+            aria-live="polite"
+            className="mt-4"
+            role={aiStatus === "error" ? "alert" : "status"}
+          >
+            {(aiStatus === "waiting" || aiStatus === "loading") && (
+              <p className="animate-pulse text-sm text-blue-300">
+                {aiStatus === "waiting"
+                  ? "Getting ready..."
+                  : "Thinking of a helpful sentence..."}
+              </p>
+            )}
+            {aiStatus === "error" && (
+              <p className="text-sm text-rose-300">{aiError}</p>
+            )}
+            {aiStatus === "ready" && aiSuggestion && (
+              <div className="animate-fade-up grid gap-3 md:grid-cols-2">
+                <article className="rounded-lg border border-blue-800 bg-blue-950/50 p-4">
+                  <h3 className="mb-2 text-sm font-semibold text-blue-200">
+                    Suggested sentence
+                  </h3>
+                  <p className="text-sm text-white">{aiSuggestion.sentence}</p>
+                  <button
+                    type="button"
+                    onClick={() => applyAiSuggestionText(aiSuggestion.sentence)}
+                    className="mt-3 rounded-md bg-blue-600 px-3 py-2 text-sm font-medium transition hover:bg-blue-500"
+                  >
+                    Use sentence
+                  </button>
+                </article>
+                <article className="rounded-lg border border-violet-800 bg-violet-950/40 p-4">
+                  <h3 className="mb-2 text-sm font-semibold text-violet-200">
+                    Inbox reply idea
+                  </h3>
+                  <p className="text-sm text-white">{aiSuggestion.reply}</p>
+                  <button
+                    type="button"
+                    onClick={() => applyAiSuggestionText(aiSuggestion.reply)}
+                    className="mt-3 rounded-md bg-violet-700 px-3 py-2 text-sm font-medium transition hover:bg-violet-600"
+                  >
+                    Use reply
+                  </button>
+                </article>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="mt-3 flex items-center justify-between">
           <span className="text-sm text-slate-400">
@@ -73,7 +251,14 @@ const ImageTalk = () => {
 
           <button
             type="button"
-            onClick={() => setSelectedSymbols([])}
+            onClick={() => {
+              setSelectedSymbols([]);
+              setTypedMessage("");
+              setShouldRequestAi(false);
+              setAiSuggestion(null);
+              setAiError("");
+              setAiStatus("idle");
+            }}
             className="rounded-lg bg-red-600 px-4 py-2 text-sm text-white hover:bg-red-700"
           >
             Clear
@@ -83,7 +268,7 @@ const ImageTalk = () => {
 
       {/* Symbol Grid */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-        {currentSymbols.map((symbol) => {
+        {currentSymbols.map((symbol, index) => {
           const isSelected = selectedSymbols.some(
             (item) => item.id === symbol.id,
           );
@@ -94,7 +279,9 @@ const ImageTalk = () => {
               type="button"
               onClick={() => toggleSymbol(symbol)}
               aria-pressed={isSelected}
+              style={{ animationDelay: `${Math.min(index, 8) * 35}ms` }}
               className={`flex min-h-32 flex-col items-center justify-center rounded-xl border p-4 text-center transition
+                animate-pop-in
                 ${
                   isSelected
                     ? "border-blue-400 bg-blue-900"

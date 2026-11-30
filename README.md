@@ -1,5 +1,23 @@
 # React + TypeScript + Vite
 
+## AI sentence helper
+
+The browser sends typed text to the FastAPI service; the Groq key is only read
+by that server and is never embedded in the static site.
+
+For local development:
+
+1. Keep `GROQ_API_KEY` in `src/.env`.
+2. Install the Python dependencies with `pip install -r requirements.txt`.
+3. Start the API with `uvicorn src.backend.main:app --reload --port 8000`.
+4. In another terminal, run `npm run dev`.
+
+For Render, create a Blueprint from `render.yaml` and set `GROQ_API_KEY` as a
+private environment variable on the service. After Render provides the service
+URL, add a GitHub Actions repository variable named `VITE_API_BASE_URL` with
+that URL (for example, `https://elo-ai-api.onrender.com`). Push or rerun the
+Pages workflow to rebuild the frontend with the API URL.
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:
