@@ -9,12 +9,6 @@ interface Symbol {
 
 const symbolsIndex: Symbol[] = symbolsData.symbols;
 
-const symbolImages = import.meta.glob("../backend/images/EN-symbols/*.svg", {
-  eager: true,
-  query: "?url",
-  import: "default",
-}) as Record<string, string>;
-
 const ImageTalk = () => {
   const [selectedSymbols, setSelectedSymbols] = useState<Symbol[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
@@ -108,11 +102,7 @@ const ImageTalk = () => {
                 }`}
             >
               <img
-                src={
-                  symbolImages[
-                    `../backend/images/EN-symbols/${symbol.image.split("/").pop()}`
-                  ] ?? symbol.image
-                }
+                src={`${import.meta.env.BASE_URL}${symbol.image.replace(/^\/+/, "")}`}
                 alt={symbol.label}
                 className="mb-3 h-16 w-16 object-contain"
               />
