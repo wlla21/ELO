@@ -63,7 +63,19 @@ const ImageTalk = () => {
           }),
           signal: controller.signal,
         });
-        const result: unknown = await response.json();
+        const responseBody = await response.text();
+        let result: unknown = null;
+        if (responseBody.trim()) {
+          try {
+            result = JSON.parse(responseBody) as unknown;
+          } catch {
+            throw new Error(
+              response.ok
+                ? "The AI backend returned an invalid response. Please try again."
+                : `The AI backend returned a non-JSON error (HTTP ${response.status}). Check the Render service and API URL.`,
+            );
+          }
+        }
 
         if (!response.ok) {
           const detail =
@@ -72,10 +84,14 @@ const ImageTalk = () => {
             "detail" in result &&
             typeof result.detail === "string"
               ? result.detail
-              : "The AI assistant could not create a suggestion.";
-          throw new Error(
-            detail,
-          );
+              : responseBody.trim()
+                ? `The AI request failed (HTTP ${response.status}).`
+                : `The AI backend returned an empty response (HTTP ${response.status}). Check that the Render service is running and VITE_API_BASE_URL is correct.`;
+          throw new Error(detail);
+        }
+
+        if (!responseBody.trim()) {
+          throw new Error("The AI backend returned an empty response.");
         }
 
         if (!isAiSuggestion(result)) {
