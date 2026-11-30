@@ -35,13 +35,12 @@ RATE_WINDOW_SECONDS = 60
 
 
 class SentenceRequest(BaseModel):
-    text: str = Field(min_length=3, max_length=500)
+    text: str = Field(min_length=1, max_length=500)
     selected_symbols: list[str] = Field(default_factory=list, max_length=20)
 
 
 class SentenceSuggestion(BaseModel):
     sentence: str = Field(min_length=1, max_length=300)
-    reply: str = Field(min_length=1, max_length=300)
 
 
 def check_rate_limit(request: Request) -> None:
@@ -95,11 +94,12 @@ async def suggest_sentence(
             {
                 "role": "system",
                 "content": (
-                    "Help an AAC user express themselves. Return one JSON object with "
-                    'exactly two string fields: "sentence" and "reply". Make the sentence '
-                    "clear, natural, and faithful to the typed text. Use selected symbols "
-                    "as optional context, never invent personal details, and keep both "
-                    "fields brief and respectful."
+                    "Help an AAC user express themselves using their selected picture "
+                    "symbols and any typed context. Return one JSON object with exactly "
+                    'one string field: "sentence". Turn symbol labels such as "eat" and '
+                    '"apple" into a short, natural sentence such as "I want to eat an '
+                    'apple." Preserve the user\'s intent, do not invent personal details, '
+                    "and keep the sentence clear and respectful."
                 ),
             },
             {"role": "user", "content": json.dumps(context, ensure_ascii=False)},

@@ -9,7 +9,6 @@ interface Symbol {
 
 interface AiSuggestion {
   sentence: string;
-  reply: string;
 }
 
 function isAiSuggestion(value: unknown): value is AiSuggestion {
@@ -17,9 +16,7 @@ function isAiSuggestion(value: unknown): value is AiSuggestion {
     typeof value === "object" &&
     value !== null &&
     "sentence" in value &&
-    typeof value.sentence === "string" &&
-    "reply" in value &&
-    typeof value.reply === "string"
+    typeof value.sentence === "string"
   );
 }
 
@@ -36,10 +33,14 @@ const ImageTalk = () => {
     "idle" | "waiting" | "loading" | "ready" | "error"
   >("idle");
   const [aiError, setAiError] = useState("");
+  const [isEditingSuggestion, setIsEditingSuggestion] = useState(false);
+  const [suggestionDraft, setSuggestionDraft] = useState("");
 
   useEffect(() => {
-    const text = typedMessage.trim();
-    if (!shouldRequestAi || text.length < 3) return;
+    const text =
+      typedMessage.trim() ||
+      selectedSymbols.map((symbol) => symbol.label).join(" ");
+    if (!shouldRequestAi || !text) return;
 
     const controller = new AbortController();
 
@@ -82,6 +83,8 @@ const ImageTalk = () => {
         }
 
         setAiSuggestion(result);
+        setSuggestionDraft(result.sentence);
+        setIsEditingSuggestion(false);
         setAiStatus("ready");
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -127,33 +130,50 @@ const ImageTalk = () => {
   };
 
   const toggleSymbol = (symbol: Symbol) => {
-    setAiSuggestion(null);
-    setAiError("");
-    setAiStatus(
-      shouldRequestAi && typedMessage.trim().length >= 3 ? "waiting" : "idle",
+    const alreadySelected = selectedSymbols.some(
+      (item) => item.id === symbol.id,
     );
-    setSelectedSymbols((previous) => {
-      const alreadySelected = previous.some((item) => item.id === symbol.id);
+    if (!alreadySelected && selectedSymbols.length >= 20) {
+      setAiError("Select up to 20 picture tiles for one sentence.");
+      setAiStatus("error");
+      return;
+    }
 
-      if (alreadySelected) {
-        return previous.filter((item) => item.id !== symbol.id);
-      }
+    const nextSymbols = alreadySelected
+      ? selectedSymbols.filter((item) => item.id !== symbol.id)
+      : [...selectedSymbols, symbol];
 
-      return [...previous, symbol];
-    });
+    setAiSuggestion(null);
+    setIsEditingSuggestion(false);
+    setAiError("");
+    setSelectedSymbols(nextSymbols);
+    const shouldSuggest =
+      nextSymbols.length > 0 || typedMessage.trim().length >= 3;
+    setShouldRequestAi(shouldSuggest);
+    setAiStatus(shouldSuggest ? "waiting" : "idle");
   };
 
   const handleTypedMessageChange = (value: string) => {
     setTypedMessage(value);
-    setShouldRequestAi(value.trim().length >= 3);
+    setShouldRequestAi(
+      value.trim().length >= 3 || selectedSymbols.length > 0,
+    );
     setAiSuggestion(null);
+    setIsEditingSuggestion(false);
     setAiError("");
-    setAiStatus(value.trim().length >= 3 ? "waiting" : "idle");
+    const shouldSuggest =
+      value.trim().length >= 3 || selectedSymbols.length > 0;
+    setAiStatus(shouldSuggest ? "waiting" : "idle");
   };
 
   const applyAiSuggestionText = (value: string) => {
     setTypedMessage(value);
+    setSelectedSymbols([]);
     setShouldRequestAi(false);
+    setAiSuggestion(null);
+    setIsEditingSuggestion(false);
+    setAiError("");
+    setAiStatus("idle");
   };
 
   const sentence = [
@@ -191,8 +211,8 @@ const ImageTalk = () => {
           className="w-full resize-y rounded-lg border border-slate-700 bg-slate-950 p-3 text-white outline-none transition placeholder:text-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30"
         />
         <p className="mt-2 text-xs text-slate-400">
-          AI suggestions appear as you type. Your text is sent to Groq for
-          processing.
+          Select picture tiles or type a message to get an AI sentence
+          suggestion. Your text is sent to Groq for processing.
         </p>
 
         {aiStatus !== "idle" && (
@@ -212,33 +232,48 @@ const ImageTalk = () => {
               <p className="text-sm text-rose-300">{aiError}</p>
             )}
             {aiStatus === "ready" && aiSuggestion && (
-              <div className="animate-fade-up grid gap-3 md:grid-cols-2">
-                <article className="rounded-lg border border-blue-800 bg-blue-950/50 p-4">
-                  <h3 className="mb-2 text-sm font-semibold text-blue-200">
-                    Suggested sentence
-                  </h3>
-                  <p className="text-sm text-white">{aiSuggestion.sentence}</p>
+              <div className="animate-fade-up rounded-lg border border-blue-800 bg-blue-950/50 p-4">
+                <h3 className="mb-2 text-sm font-semibold text-blue-200">
+                  AI sentence suggestion
+                </h3>
+                {isEditingSuggestion ? (
+                  <textarea
+                    aria-label="Edit suggested sentence"
+                    value={suggestionDraft}
+                    onChange={(event) => setSuggestionDraft(event.target.value)}
+                    maxLength={300}
+                    rows={2}
+                    className="w-full resize-y rounded-lg border border-slate-700 bg-slate-950 p-3 text-white outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30"
+                  />
+                ) : (
+                  <p className="text-sm text-white">
+                    {aiSuggestion.sentence}
+                  </p>
+                )}
+                <div className="mt-3 flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => applyAiSuggestionText(aiSuggestion.sentence)}
-                    className="mt-3 rounded-md bg-blue-600 px-3 py-2 text-sm font-medium transition hover:bg-blue-500"
+                    onClick={() => {
+                      if (isEditingSuggestion) {
+                        setAiSuggestion({ sentence: suggestionDraft });
+                      } else {
+                        setSuggestionDraft(aiSuggestion.sentence);
+                      }
+                      setIsEditingSuggestion(!isEditingSuggestion);
+                    }}
+                    className="rounded-md border border-blue-400 px-3 py-2 text-sm font-medium text-blue-100 transition hover:bg-blue-900"
                   >
-                    Use sentence
+                    {isEditingSuggestion ? "Done editing" : "Edit"}
                   </button>
-                </article>
-                <article className="rounded-lg border border-violet-800 bg-violet-950/40 p-4">
-                  <h3 className="mb-2 text-sm font-semibold text-violet-200">
-                    Inbox reply idea
-                  </h3>
-                  <p className="text-sm text-white">{aiSuggestion.reply}</p>
                   <button
                     type="button"
-                    onClick={() => applyAiSuggestionText(aiSuggestion.reply)}
-                    className="mt-3 rounded-md bg-violet-700 px-3 py-2 text-sm font-medium transition hover:bg-violet-600"
+                    onClick={() => applyAiSuggestionText(suggestionDraft)}
+                    disabled={!suggestionDraft.trim()}
+                    className="rounded-md bg-blue-600 px-3 py-2 text-sm font-medium transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    Use reply
+                    Accept
                   </button>
-                </article>
+                </div>
               </div>
             )}
           </div>
@@ -246,7 +281,7 @@ const ImageTalk = () => {
 
         <div className="mt-3 flex items-center justify-between">
           <span className="text-sm text-slate-400">
-            {selectedSymbols.length} symbols selected
+            {selectedSymbols.length}/20 picture tiles selected
           </span>
 
           <button
@@ -258,6 +293,8 @@ const ImageTalk = () => {
               setAiSuggestion(null);
               setAiError("");
               setAiStatus("idle");
+              setIsEditingSuggestion(false);
+              setSuggestionDraft("");
             }}
             className="rounded-lg bg-red-600 px-4 py-2 text-sm text-white hover:bg-red-700"
           >
