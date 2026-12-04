@@ -12,6 +12,7 @@ dist
 dist-ssr
 *.local
 public/symbols/
+src/backend/data/symbols.generated.json
 __pycache__/
 *.py[cod]
 

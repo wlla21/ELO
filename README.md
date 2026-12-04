@@ -5,7 +5,13 @@
 The browser sends typed text to the FastAPI service; the Groq key is only read
 by that server and is never embedded in the static site.
 
+The sentence builder can speak its current text using the browser's built-in
+speech synthesis. Image-to-text/OCR is not currently implemented.
+
 For local development:
+
+Run these commands from the ELO repository root, the directory containing this
+README, `requirements.txt`, and `render.yaml`.
 
 1. Keep `GROQ_API_KEY` in `src/.env`.
 2. Install the Python dependencies with `pip install -r requirements.txt`.

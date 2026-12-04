@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import symbolsData from "../backend/data/symbols.json";
 
 interface Symbol {
@@ -35,6 +35,9 @@ const ImageTalk = () => {
   const [aiError, setAiError] = useState("");
   const [isEditingSuggestion, setIsEditingSuggestion] = useState(false);
   const [suggestionDraft, setSuggestionDraft] = useState("");
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [speechError, setSpeechError] = useState("");
+  const activeUtterance = useRef<SpeechSynthesisUtterance | null>(null);
 
   useEffect(() => {
     const text =
@@ -119,6 +122,28 @@ const ImageTalk = () => {
     };
   }, [selectedSymbols, shouldRequestAi, typedMessage]);
 
+  const sentence = [
+    ...selectedSymbols.map((symbol) => symbol.label),
+    typedMessage.trim(),
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  useEffect(() => {
+    return () => {
+      activeUtterance.current = null;
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+  }, [sentence]);
+
   const totalPages = Math.ceil(symbolsIndex.length / itemsPerPage);
 
   const startIndex = (currentPage - 1) * itemsPerPage;
@@ -192,12 +217,44 @@ const ImageTalk = () => {
     setAiStatus("idle");
   };
 
-  const sentence = [
-    ...selectedSymbols.map((symbol) => symbol.label),
-    typedMessage.trim(),
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const speakSentence = () => {
+    if (!("speechSynthesis" in window)) {
+      setSpeechError("Text-to-speech is not available in this browser.");
+      return;
+    }
+
+    activeUtterance.current = null;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(sentence);
+    activeUtterance.current = utterance;
+    utterance.onend = () => {
+      if (activeUtterance.current === utterance) {
+        activeUtterance.current = null;
+        setIsSpeaking(false);
+      }
+    };
+    utterance.onerror = (event) => {
+      if (activeUtterance.current !== utterance) return;
+
+      activeUtterance.current = null;
+      setIsSpeaking(false);
+      if (event.error !== "canceled" && event.error !== "interrupted") {
+        setSpeechError("Could not speak this sentence. Please try again.");
+      }
+    };
+
+    setSpeechError("");
+    setIsSpeaking(true);
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const stopSpeaking = () => {
+    if ("speechSynthesis" in window) {
+      activeUtterance.current = null;
+      window.speechSynthesis.cancel();
+    }
+    setIsSpeaking(false);
+  };
 
   return (
     <main className="min-h-screen bg-slate-950 p-6 text-white">
@@ -210,6 +267,35 @@ const ImageTalk = () => {
         <p aria-live="polite" className="min-h-10 text-white">
           {sentence || "Select symbols or type a message to build your sentence..."}
         </p>
+
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={speakSentence}
+            disabled={!sentence.trim() || !("speechSynthesis" in window)}
+            className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Speak sentence
+          </button>
+          <button
+            type="button"
+            onClick={stopSpeaking}
+            disabled={!isSpeaking}
+            className="rounded-lg border border-slate-600 px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Stop speaking
+          </button>
+        </div>
+        {speechError && (
+          <p className="mt-2 text-sm text-rose-300" role="alert">
+            {speechError}
+          </p>
+        )}
+        {!("speechSynthesis" in window) && (
+          <p className="mt-2 text-sm text-slate-400" role="status">
+            Text-to-speech is not available in this browser.
+          </p>
+        )}
 
         <label
           htmlFor="messageInbox"

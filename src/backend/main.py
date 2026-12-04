@@ -86,7 +86,7 @@ async def suggest_sentence(
         "selected_symbols": payload.selected_symbols,
     }
     request_body = {
-        "model": os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
+        "model": os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"),
         "temperature": 0.3,
         "max_tokens": 220,
         "response_format": {"type": "json_object"},

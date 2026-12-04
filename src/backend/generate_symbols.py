@@ -9,6 +9,7 @@ SOURCE_DIR = BASE_DIR.parent / "images" / "EN-symbols"
 
 OUTPUT_DIR = BASE_DIR / "images" / "EN-symbols"
 DATA_DIR = BASE_DIR / "data" 
+GENERATED_DATA_FILE = DATA_DIR / "symbols.generated.json"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -49,7 +50,7 @@ output = {
         "symbols": symbols
         }
     
-with open(DATA_DIR / "symbols.json", "w", encoding="utf-8") as f:
+with open(GENERATED_DATA_FILE, "w", encoding="utf-8") as f:
     json.dump(output, f, indent=2, ensure_ascii=False)
 
-print(f"Generated {len(symbols)} symbols.")
+print(f"Generated {len(symbols)} symbols in {GENERATED_DATA_FILE}.")
